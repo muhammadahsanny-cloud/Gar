@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Garden Sparrow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --sky-top: #f7d9a8;
+    --sky-bottom: #f0a862;
+    --bamboo: #4a7c3f;
+    --bamboo-dark: #355c2c;
+    --bamboo-joint: #2a4a20;
+    --ground: #6b4a2f;
+    --grass: #5a8a3f;
+    --bird: #d97a3f;
+    --bird-belly: #f3ead9;
+    --ink: #2a1f08;
+    --ink-dim: #6b5432;
+    --frame: #16241a;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;}
+  body{
+    background:#223527;
+    color:var(--ink);
+    font-family:'IBM Plex Mono', monospace;
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    padding:32px 16px;
+  }
+  .wrap{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:16px;
+  }
+  h1{
+    font-family:'Baloo 2', sans-serif;
+    font-weight:700;
+    font-size:32px;
+    color:#f3ead9;
+    margin:0;
+  }
+  h1 span{color:var(--bird);}
+  .hud{
+    display:flex;
+    align-items:center;
+    gap:28px;
+    font-size:14px;
+    letter-spacing:0.04em;
+    color:#b9c2ac;
+  }
+  .hud .val{
+    color:#f3ead9;
+    font-weight:500;
+    font-size:16px;
+  }
+  .frame{
+    background:var(--frame);
+    padding:14px;
+    border-radius:20px;
+    position:relative;
+  }
+  canvas{
+    display:block;
+    border-radius:8px;
+    cursor:pointer;
+  }
+  .overlay{
+    position:absolute;
+    inset:14px;
+    border-radius:8px;
+    background:rgba(22,36,26,0.82);
+    display:none;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    gap:14px;
+    text-align:center;
+    padding:24px;
+  }
+  .overlay.show{display:flex;}
+  .overlay h2{
+    font-family:'Baloo 2', sans-serif;
+    font-size:26px;
+    margin:0;
+    color:#f3ead9;
+  }
+  .overlay p{
+    margin:0;
+    color:#b9c2ac;
+    font-size:13px;
+    letter-spacing:0.03em;
+  }
+  .btn{
+    font-family:'Baloo 2', sans-serif;
+    font-weight:500;
+    font-size:16px;
+    background:var(--bird);
+    color:#2a1207;
+    border:none;
+    padding:10px 22px;
+    border-radius:999px;
+    cursor:pointer;
+  }
+  .btn:hover{background:#e8925a;}
+  .hint{
+    font-size:12px;
+    color:#b9c2ac;
+    letter-spacing:0.03em;
+  }
+  .hint kbd{
+    background:#2c4430;
+    border-radius:4px;
+    padding:1px 6px;
+    color:#f3ead9;
+    font-family:'IBM Plex Mono', monospace;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>garden<span>sparrow</span></h1>
+  <div class="hud">
+    <div>score <span class="val" id="score">0</span></div>
+    <div>best <span class="val" id="best">0</span></div>
+  </div>
+  <div class="frame">
+    <canvas id="board" width="420" height="560"></canvas>
+    <div class="overlay show" id="overlay">
+      <h2 id="overlayTitle">ready to fly?</h2>
+      <p id="overlaySub">tap, click, or press space to flap through the bamboo.</p>
+      <button class="btn" id="startBtn">start</button>
+    </div>
+  </div>
+  <div class="hint">flap with <kbd>space</kbd>, <kbd>click</kbd>, or <kbd>tap</kbd></div>
+</div>
+
+<script>
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const scoreEl = document.getElementById('score');
+const bestEl = document.getElementById('best');
+const overlay = document.getElementById('overlay');
+const overlayTitle = document.getElementById('overlayTitle');
+const overlaySub = document.getElementById('overlaySub');
+const startBtn = document.getElementById('startBtn');
+
+const GRAVITY = 0.26;
+const FLAP = -5.6;
+const GAP = 150;
+const STALK_W = 58;
+const SPEED = 1.6;
+const GROUND_H = 46;
+
+let bird, stalks, score, best, running, frameCount, wingPhase;
+best = 0;
+
+function resetGame(){
+  bird = { x: W*0.28, y: H*0.42, vy: 0, angle: 0 };
+  stalks = [];
+  score = 0;
+  frameCount = 0;
+  wingPhase = 0;
+  scoreEl.textContent = '0';
+  spawnStalk(W + 40);
+  spawnStalk(W + 40 + (W*0.62));
+  draw();
+}
+
+function spawnStalk(x){
+  const margin = 60;
+  const gapY = margin + Math.random() * (H - GROUND_H - GAP - margin*2);
+  stalks.push({ x, gapY, passed:false });
+}
+
+function drawSky(){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, '#f7d9a8');
+  g.addColorStop(1, '#f0a862');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,W,H);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  for(let i=0;i<3;i++){
+    const cx = ((i*160) + (frameCount*0.15)) % (W+120) - 60;
+    const cy = 60 + i*70;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, 34, 14, 0, 0, Math.PI*2);
+    ctx.ellipse(cx+22, cy+4, 24, 11, 0, 0, Math.PI*2);
+    ctx.fill();
+  }
+}
+
+function drawGround(){
+  ctx.fillStyle = getCss('--ground');
+  ctx.fillRect(0, H-GROUND_H, W, GROUND_H);
+  ctx.fillStyle = getCss('--grass');
+  ctx.fillRect(0, H-GROUND_H, W, 8);
+}
+
+function getCss(name){
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+function drawStalk(s){
+  const topH = s.gapY;
+  const botY = s.gapY + GAP;
+  const botH = H - GROUND_H - botY;
+
+  drawBambooSegment(s.x, 0, STALK_W, topH, true);
+  drawBambooSegment(s.x, botY, STALK_W, botH, false);
+}
+
+function drawBambooSegment(x, y, w, h, isTop){
+  ctx.fillStyle = getCss('--bamboo');
+  roundRectPath(x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = getCss('--bamboo-dark');
+  ctx.lineWidth = 2;
+  roundRectPath(x, y, w, h, 8);
+  ctx.stroke();
+
+  ctx.fillStyle = getCss('--bamboo-joint');
+  const jointSpacing = 46;
+  const start = isTop ? h % jointSpacing : 0;
+  for(let jy = y + start; jy < y + h; jy += jointSpacing){
+    if(jy < y+4 || jy > y+h-4) continue;
+    ctx.fillRect(x-2, jy, w+4, 5);
+  }
+}
+
+function roundRectPath(x,y,w,h,r){
+  ctx.beginPath();
+  ctx.moveTo(x+r, y);
+  ctx.arcTo(x+w, y, x+w, y+h, r);
+  ctx.arcTo(x+w, y+h, x, y+h, r);
+  ctx.arcTo(x, y+h, x, y, r);
+  ctx.arcTo(x, y, x+w, y, r);
+  ctx.closePath();
+}
+
+function drawBird(){
+  ctx.save();
+  ctx.translate(bird.x, bird.y);
+  ctx.rotate(bird.angle);
+
+  ctx.fillStyle = getCss('--bird');
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 15, 11, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.fillStyle = getCss('--bird-belly');
+  ctx.beginPath();
+  ctx.ellipse(-2, 3, 9, 6, 0, 0, Math.PI*2);
+  ctx.fill();
+
+  const wingLift = Math.sin(wingPhase) * 6;
+  ctx.fillStyle = getCss('--bird');
+  ctx.beginPath();
+  ctx.ellipse(-3, wingLift, 9, 5, 0.3, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.moveTo(12, -2);
+  ctx.lineTo(21, 0);
+  ctx.lineTo(12, 3);
+  ctx.closePath();
+  ctx.fillStyle = '#e8a94c';
+  ctx.fill();
+
+  ctx.fillStyle = '#2a1207';
+  ctx.beginPath();
+  ctx.arc(7, -3, 1.6, 0, Math.PI*2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function draw(){
+  drawSky();
+  stalks.forEach(drawStalk);
+  drawGround();
+  drawBird();
+}
+
+function update(){
+  frameCount++;
+  wingPhase += running ? 0.35 : 0.08;
+
+  bird.vy += GRAVITY;
+  bird.y += bird.vy;
+  bird.angle = Math.max(-0.5, Math.min(1.1, bird.vy * 0.08));
+
+  stalks.forEach(s => s.x -= SPEED);
+  if(stalks.length && stalks[0].x < -STALK_W){
+    stalks.shift();
+  }
+  if(stalks.length && stalks[stalks.length-1].x < W - (W*0.62)){
+    spawnStalk(stalks[stalks.length-1].x + (W*0.62));
+  }
+
+  stalks.forEach(s => {
+    if(!s.passed && s.x + STALK_W < bird.x){
+      s.passed = true;
+      score += 1;
+      scoreEl.textContent = score;
+      if(score > best){ best = score; bestEl.textContent = best; }
+    }
+  });
+
+  if(bird.y + 11 > H - GROUND_H || bird.y - 11 < 0){
+    return true;
+  }
+  for(const s of stalks){
+    const withinX = bird.x + 12 > s.x && bird.x - 12 < s.x + STALK_W;
+    if(withinX){
+      const hitsTop = bird.y - 11 < s.gapY;
+      const hitsBottom = bird.y + 11 > s.gapY + GAP;
+      if(hitsTop || hitsBottom) return true;
+    }
+  }
+  return false;
+}
+
+function loop(){
+  if(!running) return;
+  const crashed = update();
+  draw();
+  if(crashed){
+    gameOver();
+    return;
+  }
+  requestAnimationFrame(loop);
+}
+
+function gameOver(){
+  running = false;
+  overlayTitle.textContent = 'into the bamboo';
+  overlaySub.textContent = `you flew past ${score} stalks. try again?`;
+  startBtn.textContent = 'restart';
+  overlay.classList.add('show');
+}
+
+function startGame(){
+  overlay.classList.remove('show');
+  resetGame();
+  running = true;
+  requestAnimationFrame(loop);
+}
+
+function flap(){
+  if(!running) return;
+  bird.vy = FLAP;
+}
+
+startBtn.addEventListener('click', startGame);
+canvas.addEventListener('click', () => { if(running) flap(); });
+
+window.addEventListener('keydown', (e) => {
+  if(e.key === ' '){
+    e.preventDefault();
+    if(!running) startGame();
+    else flap();
+  }
+});
+
+resetGame();
+</script>
+</body>
+</html>
